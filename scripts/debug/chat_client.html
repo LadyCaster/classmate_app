@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Classmate App - Live Chat</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        
+        .chat-container {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        
+        .chat-header {
+            background: #007bff;
+            color: white;
+            padding: 15px;
+            text-align: center;
+        }
+        
+        .connection-status {
+            padding: 10px;
+            text-align: center;
+            font-weight: bold;
+        }
+        
+        .connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .chat-messages {
+            height: 400px;
+            overflow-y: auto;
+            padding: 15px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .message {
+            margin-bottom: 15px;
+            padding: 10px;
+            border-radius: 8px;
+            max-width: 70%;
+        }
+        
+        .message.sent {
+            background: #007bff;
+            color: white;
+            margin-left: auto;
+            text-align: right;
+        }
+        
+        .message.received {
+            background: #e9ecef;
+            color: #333;
+        }
+        
+        .message.system {
+            background: #fff3cd;
+            color: #856404;
+            text-align: center;
+            max-width: 100%;
+            font-style: italic;
+        }
+        
+        .message-time {
+            font-size: 0.8em;
+            opacity: 0.7;
+            margin-top: 5px;
+        }
+        
+        .typing-indicator {
+            font-style: italic;
+            color: #666;
+            padding: 10px 15px;
+            background: #f8f9fa;
+        }
+        
+        .chat-input {
+            display: flex;
+            padding: 15px;
+            gap: 10px;
+        }
+        
+        .user-input {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            padding: 15px;
+            background: #f8f9fa;
+        }
+        
+        input[type="number"], input[type="text"] {
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        
+        #messageInput {
+            flex: 1;
+        }
+        
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        
+        button:hover {
+            background: #0056b3;
+        }
+        
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        
+        .online-users {
+            padding: 15px;
+            background: #f8f9fa;
+            border-top: 1px solid #eee;
+        }
+        
+        .online-users h4 {
+            margin: 0 0 10px 0;
+            color: #333;
+        }
+        
+        .user-list {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .user-badge {
+            background: #28a745;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 15px;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <h2>Classmate App - Live Chat</h2>
+        </div>
+        
+        <div id="connectionStatus" class="connection-status disconnected">
+            Disconnected
+        </div>
+        
+        <div class="user-input">
+            <input type="number" id="userIdInput" placeholder="Your User ID" min="1">
+            <input type="number" id="recipientIdInput" placeholder="Recipient User ID" min="1">
+            <button onclick="connect()">Connect</button>
+            <button onclick="disconnect()" disabled id="disconnectBtn">Disconnect</button>
+        </div>
+        
+        <div class="chat-messages" id="chatMessages">
+            <div class="message system">
+                <div>Welcome to Classmate App Live Chat!</div>
+                <div>Enter your User ID and click Connect to start chatting.</div>
+            </div>
+        </div>
+        
+        <div class="typing-indicator" id="typingIndicator" style="display: none;">
+            Someone is typing...
+        </div>
+        
+        <div class="chat-input">
+            <input type="text" id="messageInput" placeholder="Type your message..." disabled>
+            <button onclick="sendMessage()" disabled id="sendBtn">Send</button>
+        </div>
+        
+        <div class="online-users">
+            <h4>Online Users</h4>
+            <div class="user-list" id="onlineUsers">
+                <span>No users online</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let websocket = null;
+        let currentUserId = null;
+        let recipientId = null;
+        let typingTimer = null;
+
+        function connect() {
+            const userIdInput = document.getElementById('userIdInput');
+            const recipientIdInput = document.getElementById('recipientIdInput');
+            
+            currentUserId = parseInt(userIdInput.value);
+            recipientId = parseInt(recipientIdInput.value);
+            
+            if (!currentUserId || !recipientId) {
+                alert('Please enter both User ID and Recipient ID');
+                return;
+            }
+            
+            // Connect to WebSocket
+            const wsUrl = `ws://localhost:8000/messages/ws/${currentUserId}`;
+            websocket = new WebSocket(wsUrl);
+            
+            websocket.onopen = function(event) {
+                updateConnectionStatus(true);
+                addSystemMessage('Connected to chat server');
+                
+                // Enable input and send button
+                document.getElementById('messageInput').disabled = false;
+                document.getElementById('sendBtn').disabled = false;
+                document.getElementById('disconnectBtn').disabled = false;
+                userIdInput.disabled = true;
+                recipientIdInput.disabled = true;
+                
+                // Get online users
+                getOnlineUsers();
+            };
+            
+            websocket.onmessage = function(event) {
+                const message = JSON.parse(event.data);
+                handleWebSocketMessage(message);
+            };
+            
+            websocket.onclose = function(event) {
+                updateConnectionStatus(false);
+                addSystemMessage('Disconnected from chat server');
+                
+                // Disable input and send button
+                document.getElementById('messageInput').disabled = true;
+                document.getElementById('sendBtn').disabled = true;
+                document.getElementById('disconnectBtn').disabled = true;
+                userIdInput.disabled = false;
+                recipientIdInput.disabled = false;
+            };
+            
+            websocket.onerror = function(error) {
+                console.error('WebSocket error:', error);
+                addSystemMessage('Connection error occurred');
+            };
+        }
+        
+        function disconnect() {
+            if (websocket) {
+                websocket.close();
+                websocket = null;
+            }
+        }
+        
+        function sendMessage() {
+            const messageInput = document.getElementById('messageInput');
+            const content = messageInput.value.trim();
+            
+            if (!content || !websocket || !recipientId) {
+                return;
+            }
+            
+            const message = {
+                type: 'chat_message',
+                data: {
+                    recipient_id: recipientId,
+                    content: content
+                },
+                timestamp: new Date().toISOString(),
+                user_id: currentUserId
+            };
+            
+            websocket.send(JSON.stringify(message));
+            messageInput.value = '';
+            
+            // Stop typing indicator
+            sendTypingIndicator(false);
+        }
+        
+        function handleWebSocketMessage(message) {
+            switch (message.type) {
+                case 'chat_message':
+                    addChatMessage(message);
+                    break;
+                case 'user_joined':
+                    addSystemMessage(`User ${message.data.user_id} joined the chat`);
+                    getOnlineUsers();
+                    break;
+                case 'user_left':
+                    addSystemMessage(`User ${message.data.user_id} left the chat`);
+                    getOnlineUsers();
+                    break;
+                case 'typing':
+                    showTypingIndicator();
+                    break;
+                case 'stop_typing':
+                    hideTypingIndicator();
+                    break;
+                case 'message_read':
+                    // Handle message read status
+                    console.log('Message read:', message.data);
+                    break;
+                case 'error':
+                    addSystemMessage(`Error: ${message.data.error}`);
+                    break;
+                case 'pong':
+                    console.log('Received pong');
+                    break;
+            }
+        }
+        
+        function addChatMessage(message) {
+            const messagesContainer = document.getElementById('chatMessages');
+            const messageDiv = document.createElement('div');
+            
+            const isOwnMessage = message.user_id === currentUserId;
+            messageDiv.className = `message ${isOwnMessage ? 'sent' : 'received'}`;
+            
+            const time = new Date(message.timestamp).toLocaleTimeString();
+            messageDiv.innerHTML = `
+                <div>${message.data.content}</div>
+                <div class="message-time">
+                    ${isOwnMessage ? 'You' : `User ${message.user_id}`} - ${time}
+                </div>
+            `;
+            
+            messagesContainer.appendChild(messageDiv);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+        
+        function addSystemMessage(text) {
+            const messagesContainer = document.getElementById('chatMessages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message system';
+            messageDiv.innerHTML = `
+                <div>${text}</div>
+                <div class="message-time">${new Date().toLocaleTimeString()}</div>
+            `;
+            messagesContainer.appendChild(messageDiv);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+        
+        function updateConnectionStatus(connected) {
+            const statusDiv = document.getElementById('connectionStatus');
+            if (connected) {
+                statusDiv.textContent = 'Connected';
+                statusDiv.className = 'connection-status connected';
+            } else {
+                statusDiv.textContent = 'Disconnected';
+                statusDiv.className = 'connection-status disconnected';
+            }
+        }
+        
+        function sendTypingIndicator(isTyping) {
+            if (!websocket || !recipientId) return;
+            
+            const message = {
+                type: 'typing',
+                data: {
+                    recipient_id: recipientId,
+                    is_typing: isTyping
+                },
+                timestamp: new Date().toISOString(),
+                user_id: currentUserId
+            };
+            
+            websocket.send(JSON.stringify(message));
+        }
+        
+        function showTypingIndicator() {
+            document.getElementById('typingIndicator').style.display = 'block';
+        }
+        
+        function hideTypingIndicator() {
+            document.getElementById('typingIndicator').style.display = 'none';
+        }
+        
+        async function getOnlineUsers() {
+            try {
+                // This would require authentication in a real app
+                // For now, just show placeholder
+                const onlineUsersDiv = document.getElementById('onlineUsers');
+                onlineUsersDiv.innerHTML = '<span class="user-badge">Demo Mode</span>';
+            } catch (error) {
+                console.error('Error getting online users:', error);
+            }
+        }
+        
+        // Handle typing indicators
+        document.getElementById('messageInput').addEventListener('input', function() {
+            if (this.value.trim()) {
+                sendTypingIndicator(true);
+                
+                // Clear existing timer
+                clearTimeout(typingTimer);
+                
+                // Set timer to stop typing indicator
+                typingTimer = setTimeout(() => {
+                    sendTypingIndicator(false);
+                }, 2000);
+            } else {
+                sendTypingIndicator(false);
+            }
+        });
+        
+        // Handle Enter key for sending messages
+        document.getElementById('messageInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+        
+        // Send ping every 30 seconds to keep connection alive
+        setInterval(() => {
+            if (websocket && websocket.readyState === WebSocket.OPEN) {
+                const pingMessage = {
+                    type: 'ping',
+                    timestamp: new Date().toISOString(),
+                    user_id: currentUserId
+                };
+                websocket.send(JSON.stringify(pingMessage));
+            }
+        }, 30000);
+    </script>
+</body>
+</html>
